@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Redirecting</title>
+    <script>
+      // Mock for local Vite dev server (not used in WordPress)
+      window.redirectingConfig = {
+        restUrl: 'http://localhost:8888/wp-json/redirecting/v1/',
+        nonce: 'dev-nonce',
+      };
+    </script>
+  </head>
+  <body>
+    <div id="redirecting-app"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
