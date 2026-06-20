@@ -9,7 +9,14 @@ export interface Rule {
   action_code: number;
   target_url: string | null;
   enabled: boolean;
-  match_flags: Record<string, unknown>;
+  match_flags: {
+    ignore_qs?: boolean;
+    apply_when?: 'any' | 'logged_in' | 'logged_out';
+    referrer?: string;
+    [key: string]: unknown;
+  };
+  hits: number;
+  last_hit_at: string | null;
 }
 
 export interface RulesPage {
@@ -26,7 +33,24 @@ export interface RuleInput {
   action_code: number;
   target_url?: string;
   title?: string;
+  ignore_qs?: boolean;
+  apply_when?: 'any' | 'logged_in' | 'logged_out';
+  referrer?: string;
   match_flags?: Record<string, unknown>;
+}
+
+export interface Stats {
+  active: number;
+  hits_30d: number;
+  not_found: number;
+  avg_per_day: number;
+}
+
+export function useStats() {
+  return useQuery({
+    queryKey: ['stats'],
+    queryFn: () => apiFetch<Stats>('stats'),
+  });
 }
 
 export function useRules(page = 1) {

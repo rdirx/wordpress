@@ -74,4 +74,25 @@ final class EventsController {
 		( new WebhookSync() )->flush();
 		return new WP_REST_Response( [ 'success' => true ] );
 	}
+
+	public function topNotFound(): WP_REST_Response {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'redirecting_events';
+		$rows  = $wpdb->get_results(
+			"SELECT source_url, COUNT(*) AS hits, MAX(occurred_at) AS last_seen
+			 FROM {$table}
+			 WHERE event_type = '404'
+			 GROUP BY source_url
+			 ORDER BY last_seen DESC
+			 LIMIT 5",
+			ARRAY_A
+		);
+
+		return new WP_REST_Response( array_map( static fn( $r ) => [
+			'source_url' => $r['source_url'],
+			'hits'       => (int) $r['hits'],
+			'last_seen'  => $r['last_seen'],
+		], $rows ?? [] ) );
+	}
 }

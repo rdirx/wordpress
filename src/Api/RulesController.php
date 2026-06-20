@@ -52,13 +52,24 @@ final class RulesController {
 			return new WP_REST_Response( [ 'message' => 'Invalid action_type or action_code.' ], 422 );
 		}
 
+		$matchFlags = (array) ( $request->get_param( 'match_flags' ) ?? [] );
+		if ( $request->has_param( 'ignore_qs' ) ) {
+			$matchFlags['ignore_qs'] = (bool) $request->get_param( 'ignore_qs' );
+		}
+		if ( $request->has_param( 'apply_when' ) ) {
+			$matchFlags['apply_when'] = (string) $request->get_param( 'apply_when' );
+		}
+		if ( $request->has_param( 'referrer' ) ) {
+			$matchFlags['referrer'] = (string) $request->get_param( 'referrer' );
+		}
+
 		$table = $wpdb->prefix . 'redirecting_rules';
 		$wpdb->insert(
 			$table,
 			[
 				'source_url'  => $sourceUrl,
 				'is_regex'    => (int) (bool) $request->get_param( 'is_regex' ),
-				'match_flags' => wp_json_encode( $request->get_param( 'match_flags' ) ?? [] ),
+				'match_flags' => wp_json_encode( $matchFlags ),
 				'action_type' => $actionType->value,
 				'action_code' => $actionCode->value,
 				'action_data' => wp_json_encode( [ 'target' => $request->get_param( 'target_url' ) ] ),
@@ -121,8 +132,22 @@ final class RulesController {
 			$data['title'] = (string) $request->get_param( 'title' );
 			$format[]      = '%s';
 		}
-		if ( $request->has_param( 'match_flags' ) ) {
-			$data['match_flags'] = (string) wp_json_encode( $request->get_param( 'match_flags' ) );
+		if ( $request->has_param( 'match_flags' ) || $request->has_param( 'ignore_qs' ) || $request->has_param( 'apply_when' ) || $request->has_param( 'referrer' ) ) {
+			$existing = $wpdb->get_var( $wpdb->prepare( "SELECT match_flags FROM {$table} WHERE id = %d", $id ) );
+			$flags    = (array) ( json_decode( $existing ?? '{}', true ) ?? [] );
+			if ( $request->has_param( 'match_flags' ) ) {
+				$flags = array_merge( $flags, (array) $request->get_param( 'match_flags' ) );
+			}
+			if ( $request->has_param( 'ignore_qs' ) ) {
+				$flags['ignore_qs'] = (bool) $request->get_param( 'ignore_qs' );
+			}
+			if ( $request->has_param( 'apply_when' ) ) {
+				$flags['apply_when'] = (string) $request->get_param( 'apply_when' );
+			}
+			if ( $request->has_param( 'referrer' ) ) {
+				$flags['referrer'] = (string) $request->get_param( 'referrer' );
+			}
+			$data['match_flags'] = (string) wp_json_encode( $flags );
 			$format[]            = '%s';
 		}
 

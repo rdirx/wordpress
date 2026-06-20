@@ -53,3 +53,16 @@ export function useSyncEvents() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['events'] }),
   });
 }
+
+export interface TopNotFound {
+  source_url: string;
+  hits: number;
+  last_seen: string;
+}
+
+export function useTopNotFound() {
+  return useQuery({
+    queryKey: ['top-not-found'],
+    queryFn: () => apiFetch<TopNotFound[]>('events/top-404s'),
+  });
+}

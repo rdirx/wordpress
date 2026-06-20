@@ -1,138 +1,213 @@
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import type { Rule, RuleInput } from '../api/rules';
-
-const schema = z
-  .object({
-    source_url: z.string().min(1, 'Source URL is required').startsWith('/'),
-    is_regex: z.boolean().default(false),
-    action_type: z.enum(['redirect', 'error']),
-    action_code: z.coerce.number().int(),
-    target_url: z.string().optional(),
-    title: z.string().optional(),
-  })
-  .refine(
-    (v) =>
-      v.action_type !== 'redirect' || (v.target_url && v.target_url.length > 0),
-    { message: 'Target URL is required for redirect actions', path: ['target_url'] },
-  );
-
-type FormValues = z.infer<typeof schema>;
+import { useState, useEffect } from 'react';
+import { useCreateRule } from '../api/rules';
 
 interface Props {
-  initial?: Rule;
-  onSubmit: (data: RuleInput) => void;
-  onCancel: () => void;
-  isPending?: boolean;
+  prefillSrc?: string;
+  onAdded?: () => void;
 }
 
-const REDIRECT_CODES = [301, 302, 307, 308];
-const ERROR_CODES = [404, 410];
+export function RuleForm({ prefillSrc, onAdded }: Props) {
+  const createRule = useCreateRule();
+  const [src, setSrc] = useState(prefillSrc ?? '');
+  const [dst, setDst] = useState('');
+  const [code, setCode] = useState('301');
+  const [isRegex, setIsRegex] = useState(false);
+  const [ignoreQs, setIgnoreQs] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
-export function RuleForm({ initial, onSubmit, onCancel, isPending }: Props) {
-  const {
-    register,
-    handleSubmit,
-    watch,
-    formState: { errors },
-  } = useForm<FormValues>({
-    resolver: zodResolver(schema),
-    defaultValues: {
-      source_url: initial?.source_url ?? '',
-      is_regex: initial?.is_regex ?? false,
-      action_type: initial?.action_type ?? 'redirect',
-      action_code: initial?.action_code ?? 301,
-      target_url: initial?.target_url ?? '',
-      title: '',
-    },
-  });
+  useEffect(() => {
+    if (prefillSrc) {
+      setSrc(prefillSrc);
+    }
+  }, [prefillSrc]);
 
-  const actionType = watch('action_type');
-  const codes = actionType === 'redirect' ? REDIRECT_CODES : ERROR_CODES;
+  function handleAdd() {
+    if (!src.trim() || !dst.trim()) {
+      setNotice('Enter both a source and a target URL.');
+      return;
+    }
+    setNotice(null);
+    createRule.mutate(
+      {
+        source_url: src.trim(),
+        target_url: dst.trim(),
+        action_type: 'redirect',
+        action_code: Number(code),
+        is_regex: isRegex,
+        ignore_qs: ignoreQs,
+      },
+      {
+        onSuccess: () => {
+          setSrc('');
+          setDst('');
+          setCode('301');
+          setIsRegex(false);
+          setIgnoreQs(false);
+          onAdded?.();
+        },
+        onError: () => setNotice('Failed to add redirect.'),
+      },
+    );
+  }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          Source URL
-        </label>
-        <input
-          {...register('source_url')}
-          type="text"
-          placeholder="/old-path"
-          className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-        {errors.source_url && (
-          <p className="text-red-500 text-xs mt-1">{errors.source_url.message}</p>
+    <div
+      style={{
+        background: '#fff',
+        border: '1px solid #c3c4c7',
+        borderRadius: 3,
+        marginBottom: 22,
+      }}
+    >
+      <div
+        style={{
+          padding: '11px 16px',
+          borderBottom: '1px solid #f0f0f1',
+          fontSize: 14,
+          fontWeight: 600,
+          color: '#1d2327',
+        }}
+      >
+        Add new redirect
+      </div>
+      <div style={{ padding: 16 }}>
+        {notice && (
+          <div
+            style={{
+              background: '#fcf0f1',
+              border: '1px solid #f0b8b8',
+              borderLeft: '4px solid #b32d2e',
+              borderRadius: 2,
+              padding: '8px 12px',
+              marginBottom: 12,
+              fontSize: 13,
+              color: '#1d2327',
+            }}
+          >
+            {notice}
+          </div>
         )}
-        <label className="flex items-center gap-2 mt-2 text-sm text-gray-600">
-          <input type="checkbox" {...register('is_regex')} />
-          Treat as regular expression
-        </label>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Action</label>
-          <select
-            {...register('action_type')}
-            className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end' }}>
+          <div style={{ flex: 1 }}>
+            <label style={{ display: 'block', fontSize: 12, color: '#646970', marginBottom: 4 }}>
+              Source URL
+            </label>
+            <input
+              type="text"
+              value={src}
+              onChange={(e) => setSrc(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
+              placeholder="/old-path"
+              style={monoInputStyle}
+            />
+          </div>
+          <div style={{ flex: 'none', paddingBottom: 7, color: '#646970', fontSize: 16 }}>→</div>
+          <div style={{ flex: 1 }}>
+            <label style={{ display: 'block', fontSize: 12, color: '#646970', marginBottom: 4 }}>
+              Target URL
+            </label>
+            <input
+              type="text"
+              value={dst}
+              onChange={(e) => setDst(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
+              placeholder="/new-path or https://…"
+              style={monoInputStyle}
+            />
+          </div>
+          <div style={{ flex: 'none', width: 130 }}>
+            <label style={{ display: 'block', fontSize: 12, color: '#646970', marginBottom: 4 }}>
+              Type
+            </label>
+            <select
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              style={{
+                width: '100%',
+                height: 32,
+                border: '1px solid #8c8f94',
+                borderRadius: 3,
+                padding: '0 6px',
+                fontSize: 13,
+                color: '#2c3338',
+                background: '#fff',
+                cursor: 'pointer',
+              }}
+            >
+              <option value="301">301 Permanent</option>
+              <option value="302">302 Found</option>
+              <option value="307">307 Temporary</option>
+              <option value="308">308 Permanent</option>
+              <option value="410">410 Gone</option>
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={handleAdd}
+            disabled={createRule.isPending}
+            style={{
+              flex: 'none',
+              height: 32,
+              background: '#2271b1',
+              border: '1px solid #2271b1',
+              color: '#fff',
+              borderRadius: 3,
+              padding: '0 16px',
+              fontSize: 13,
+              fontWeight: 500,
+              cursor: 'pointer',
+              opacity: createRule.isPending ? 0.6 : 1,
+            }}
           >
-            <option value="redirect">Redirect</option>
-            <option value="error">Error</option>
-          </select>
+            {createRule.isPending ? 'Adding…' : 'Add redirect'}
+          </button>
         </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            HTTP Code
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 20,
+            marginTop: 13,
+            fontSize: 13,
+            color: '#50575e',
+          }}
+        >
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={isRegex}
+              onChange={(e) => setIsRegex(e.target.checked)}
+              style={{ margin: 0 }}
+            />
+            Regex match
           </label>
-          <select
-            {...register('action_code')}
-            className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-          >
-            {codes.map((code) => (
-              <option key={code} value={code}>
-                {code}
-              </option>
-            ))}
-          </select>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={ignoreQs}
+              onChange={(e) => setIgnoreQs(e.target.checked)}
+              style={{ margin: 0 }}
+            />
+            Ignore query string
+          </label>
+          <span style={{ color: '#646970', fontSize: 13 }}>
+            ▸ Advanced conditions available in Edit
+          </span>
         </div>
       </div>
-
-      {actionType === 'redirect' && (
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Target URL
-          </label>
-          <input
-            {...register('target_url')}
-            type="text"
-            placeholder="https://example.com/new-path or /new-path"
-            className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-          {errors.target_url && (
-            <p className="text-red-500 text-xs mt-1">{errors.target_url.message}</p>
-          )}
-        </div>
-      )}
-
-      <div className="flex justify-end gap-3 pt-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded hover:bg-gray-50"
-        >
-          Cancel
-        </button>
-        <button
-          type="submit"
-          disabled={isPending}
-          className="px-4 py-2 text-sm text-white bg-blue-600 rounded hover:bg-blue-700 disabled:opacity-50"
-        >
-          {isPending ? 'Saving…' : initial ? 'Update Rule' : 'Add Rule'}
-        </button>
-      </div>
-    </form>
+    </div>
   );
 }
+
+const monoInputStyle: React.CSSProperties = {
+  width: '100%',
+  height: 32,
+  border: '1px solid #8c8f94',
+  borderRadius: 3,
+  padding: '0 9px',
+  fontSize: 13,
+  fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace',
+  color: '#2c3338',
+  boxShadow: 'inset 0 1px 2px rgba(0,0,0,.07)',
+  boxSizing: 'border-box',
+};

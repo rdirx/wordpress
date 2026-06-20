@@ -1,153 +1,492 @@
-import { useState } from 'react';
-import {
-  useRules,
-  useCreateRule,
-  useUpdateRule,
-  useDeleteRule,
-  useBulkRules,
-  type Rule,
-} from '../api/rules';
+import { useState, useMemo } from 'react';
+import { useRules, useUpdateRule, useDeleteRule, useStats, type Rule } from '../api/rules';
+import { useTopNotFound } from '../api/events';
 import { RuleForm } from '../components/RuleForm';
+import { EditDrawer } from '../components/EditDrawer';
 
-export function RulesPage() {
-  const [page, setPage] = useState(1);
-  const [showForm, setShowForm] = useState(false);
-  const [editing, setEditing] = useState<Rule | null>(null);
-  const [selected, setSelected] = useState<number[]>([]);
+interface Props {
+  onViewAllEvents: () => void;
+}
 
-  const { data, isLoading, error } = useRules(page);
-  const createRule = useCreateRule();
+export function RulesPage({ onViewAllEvents }: Props) {
+  const [page] = useState(1);
+  const [search, setSearch] = useState('');
+  const [filterType, setFilterType] = useState('all');
+  const [drawerRule, setDrawerRule] = useState<Rule | null>(null);
+  const [prefillSrc, setPrefillSrc] = useState('');
+
+  const { data, isLoading } = useRules(page);
+  const { data: stats } = useStats();
+  const { data: topNotFound } = useTopNotFound();
   const updateRule = useUpdateRule();
   const deleteRule = useDeleteRule();
-  const bulkRules = useBulkRules();
 
-  const totalPages = data ? Math.ceil(data.total / data.per_page) : 1;
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (data?.items ?? []).filter((r) => {
+      const matchQ =
+        !q ||
+        r.source_url.toLowerCase().includes(q) ||
+        (r.target_url ?? '').toLowerCase().includes(q);
+      const matchT = filterType === 'all' || String(r.action_code) === filterType;
+      return matchQ && matchT;
+    });
+  }, [data?.items, search, filterType]);
 
-  function toggleSelect(id: number) {
-    setSelected((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
+  function toggleStatus(rule: Rule) {
+    updateRule.mutate({ id: rule.id, enabled: !rule.enabled });
   }
 
-  function toggleAll() {
-    const ids = data?.items.map((r) => r.id) ?? [];
-    setSelected((prev) => (prev.length === ids.length ? [] : ids));
+  function handleDelete(rule: Rule) {
+    if (!confirm(`Delete redirect ${rule.source_url}?`)) return;
+    deleteRule.mutate(rule.id);
   }
 
-  if (isLoading) return <p className="p-4 text-gray-500">Loading…</p>;
-  if (error) return <p className="p-4 text-red-600">Failed to load rules.</p>;
+  function createFromNotFound(url: string) {
+    setPrefillSrc(url);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-semibold">Redirect Rules</h2>
-        <button
-          onClick={() => { setEditing(null); setShowForm(true); }}
-          className="px-3 py-1.5 text-sm text-white bg-blue-600 rounded hover:bg-blue-700"
-        >
-          + Add Rule
-        </button>
+      {/* Stats */}
+      <div style={{ display: 'flex', gap: 14, marginBottom: 20 }}>
+        <StatCard value={stats?.active ?? '—'} label="Active redirects" />
+        <StatCard value={stats ? stats.hits_30d.toLocaleString() : '—'} label="Hits (30 days)" />
+        <StatCard
+          value={stats?.not_found ?? '—'}
+          label="404s logged"
+          valueColor="#b32d2e"
+        />
+        <StatCard value={stats ? stats.avg_per_day.toLocaleString() : '—'} label="Avg hits / day" />
       </div>
 
-      {showForm && (
-        <div className="mb-6 p-4 border border-gray-200 rounded bg-gray-50">
-          <h3 className="text-sm font-semibold mb-3">
-            {editing ? 'Edit Rule' : 'New Rule'}
-          </h3>
-          <RuleForm
-            initial={editing ?? undefined}
-            isPending={createRule.isPending || updateRule.isPending}
-            onCancel={() => { setShowForm(false); setEditing(null); }}
-            onSubmit={(data) => {
-              if (editing) {
-                updateRule.mutate({ id: editing.id, ...data }, {
-                  onSuccess: () => { setShowForm(false); setEditing(null); },
-                });
-              } else {
-                createRule.mutate(data, {
-                  onSuccess: () => setShowForm(false),
-                });
-              }
+      {/* Add form */}
+      <RuleForm
+        prefillSrc={prefillSrc}
+        onAdded={() => setPrefillSrc('')}
+      />
+
+      {/* Toolbar */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search source or target…"
+          style={{
+            flex: 'none',
+            width: 300,
+            height: 32,
+            border: '1px solid #8c8f94',
+            borderRadius: 3,
+            padding: '0 10px',
+            fontSize: 13,
+            color: '#2c3338',
+            boxShadow: 'inset 0 1px 2px rgba(0,0,0,.07)',
+            boxSizing: 'border-box',
+          }}
+        />
+        <select
+          value={filterType}
+          onChange={(e) => setFilterType(e.target.value)}
+          style={{
+            flex: 'none',
+            height: 32,
+            border: '1px solid #8c8f94',
+            borderRadius: 3,
+            padding: '0 8px',
+            fontSize: 13,
+            color: '#2c3338',
+            background: '#fff',
+            cursor: 'pointer',
+          }}
+        >
+          <option value="all">All types</option>
+          <option value="301">301 only</option>
+          <option value="302">302 only</option>
+          <option value="307">307 only</option>
+          <option value="308">308 only</option>
+          <option value="410">410 only</option>
+        </select>
+        <div style={{ marginLeft: 'auto', fontSize: 13, color: '#646970' }}>
+          {filtered.length} of {data?.total ?? 0} shown
+        </div>
+      </div>
+
+      {/* Table */}
+      <div
+        style={{
+          background: '#fff',
+          border: '1px solid #c3c4c7',
+          borderRadius: 3,
+          overflow: 'hidden',
+        }}
+      >
+        {/* Table header */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            padding: '9px 14px',
+            borderBottom: '1px solid #c3c4c7',
+            fontSize: 12,
+            fontWeight: 600,
+            color: '#2c3338',
+            textTransform: 'uppercase',
+            letterSpacing: '.3px',
+          }}
+        >
+          <div style={{ flex: 3 }}>Source</div>
+          <div style={{ flex: 3 }}>Target</div>
+          <div style={{ flex: 'none', width: 56 }}>Type</div>
+          <div style={{ flex: 'none', width: 64 }}>Hits</div>
+          <div style={{ flex: 'none', width: 96 }}>Last hit</div>
+          <div style={{ flex: 'none', width: 96 }}>Status</div>
+          <div style={{ flex: 'none', width: 104, textAlign: 'right' }}>Actions</div>
+        </div>
+
+        {isLoading && (
+          <div style={{ padding: '20px 14px', color: '#646970', fontSize: 13 }}>Loading…</div>
+        )}
+
+        {!isLoading && filtered.length === 0 && (
+          <div style={{ padding: '28px 14px', textAlign: 'center', color: '#646970', fontSize: 13 }}>
+            No redirects match your search.
+          </div>
+        )}
+
+        {filtered.map((rule, i) => (
+          <div
+            key={rule.id}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              padding: '10px 14px',
+              borderBottom: '1px solid #f0f0f1',
+              fontSize: 13,
+              background: i % 2 === 1 ? '#f9f9fa' : '#fff',
             }}
-          />
-        </div>
-      )}
-
-      {selected.length > 0 && (
-        <div className="flex gap-2 mb-3">
-          <span className="text-sm text-gray-600">{selected.length} selected</span>
-          <button
-            onClick={() => bulkRules.mutate({ ids: selected, action: 'enable' }, { onSuccess: () => setSelected([]) })}
-            className="text-xs px-2 py-1 border rounded hover:bg-gray-50"
-          >Enable</button>
-          <button
-            onClick={() => bulkRules.mutate({ ids: selected, action: 'disable' }, { onSuccess: () => setSelected([]) })}
-            className="text-xs px-2 py-1 border rounded hover:bg-gray-50"
-          >Disable</button>
-          <button
-            onClick={() => { if (confirm('Delete selected rules?')) bulkRules.mutate({ ids: selected, action: 'delete' }, { onSuccess: () => setSelected([]) }); }}
-            className="text-xs px-2 py-1 border border-red-300 text-red-600 rounded hover:bg-red-50"
-          >Delete</button>
-        </div>
-      )}
-
-      <table className="w-full text-sm border-collapse">
-        <thead>
-          <tr className="border-b border-gray-200 text-left text-gray-500">
-            <th className="pb-2 w-8">
-              <input type="checkbox" onChange={toggleAll} checked={selected.length === (data?.items.length ?? 0) && selected.length > 0} />
-            </th>
-            <th className="pb-2">Source</th>
-            <th className="pb-2">Target</th>
-            <th className="pb-2 w-16">Code</th>
-            <th className="pb-2 w-20">Status</th>
-            <th className="pb-2 w-24"></th>
-          </tr>
-        </thead>
-        <tbody>
-          {data?.items.map((rule) => (
-            <tr key={rule.id} className="border-b border-gray-100 hover:bg-gray-50">
-              <td className="py-2">
-                <input type="checkbox" checked={selected.includes(rule.id)} onChange={() => toggleSelect(rule.id)} />
-              </td>
-              <td className="py-2 font-mono text-xs max-w-xs truncate">
-                {rule.is_regex && <span className="text-purple-600 mr-1 text-xs">regex</span>}
-                {rule.source_url}
-              </td>
-              <td className="py-2 text-xs text-gray-600 max-w-xs truncate">
-                {rule.target_url ?? <span className="text-gray-400">—</span>}
-              </td>
-              <td className="py-2 text-xs">{rule.action_code}</td>
-              <td className="py-2">
-                <span className={`inline-block text-xs px-1.5 py-0.5 rounded ${rule.enabled ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
-                  {rule.enabled ? 'active' : 'disabled'}
+            onMouseEnter={(e) => ((e.currentTarget as HTMLDivElement).style.background = '#f0f6fc')}
+            onMouseLeave={(e) =>
+              ((e.currentTarget as HTMLDivElement).style.background =
+                i % 2 === 1 ? '#f9f9fa' : '#fff')
+            }
+          >
+            <div
+              style={{
+                flex: 3,
+                fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace',
+                fontSize: 12,
+                color: '#1d2327',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                paddingRight: 8,
+              }}
+              title={rule.source_url}
+            >
+              {rule.is_regex && (
+                <span
+                  style={{
+                    fontSize: 10,
+                    color: '#6757c2',
+                    background: '#f0eeff',
+                    borderRadius: 2,
+                    padding: '1px 4px',
+                    marginRight: 5,
+                    fontFamily: 'sans-serif',
+                  }}
+                >
+                  regex
                 </span>
-              </td>
-              <td className="py-2 text-right">
-                <button
-                  onClick={() => { setEditing(rule); setShowForm(true); }}
-                  className="text-blue-600 hover:underline text-xs mr-2"
-                >Edit</button>
-                <button
-                  onClick={() => { if (confirm('Delete this rule?')) deleteRule.mutate(rule.id); }}
-                  className="text-red-500 hover:underline text-xs"
-                >Delete</button>
-              </td>
-            </tr>
-          ))}
-          {data?.items.length === 0 && (
-            <tr><td colSpan={6} className="py-8 text-center text-gray-400">No redirect rules yet.</td></tr>
-          )}
-        </tbody>
-      </table>
+              )}
+              {rule.source_url}
+            </div>
+            <div
+              style={{
+                flex: 3,
+                fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace',
+                fontSize: 12,
+                color: '#50575e',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                paddingRight: 8,
+              }}
+              title={rule.target_url ?? ''}
+            >
+              {rule.target_url ?? <span style={{ color: '#8c8f94' }}>—</span>}
+            </div>
+            <div style={{ flex: 'none', width: 56, color: '#50575e', fontSize: 13 }}>
+              {rule.action_code}
+            </div>
+            <div style={{ flex: 'none', width: 64, color: '#50575e' }}>
+              {rule.hits.toLocaleString()}
+            </div>
+            <div style={{ flex: 'none', width: 96, color: '#646970' }}>
+              {rule.last_hit_at ? relativeTime(rule.last_hit_at) : '—'}
+            </div>
+            <div style={{ flex: 'none', width: 96 }}>
+              <button
+                type="button"
+                onClick={() => toggleStatus(rule)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  cursor: 'pointer',
+                  fontSize: 12,
+                  color: rule.enabled ? '#00853e' : '#8c8f94',
+                }}
+              >
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    background: rule.enabled ? '#00853e' : '#8c8f94',
+                    flex: 'none',
+                  }}
+                />
+                {rule.enabled ? 'Enabled' : 'Disabled'}
+              </button>
+            </div>
+            <div
+              style={{
+                flex: 'none',
+                width: 104,
+                display: 'flex',
+                gap: 12,
+                justifyContent: 'flex-end',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setDrawerRule(rule)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  cursor: 'pointer',
+                  fontSize: 13,
+                  color: '#2271b1',
+                }}
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDelete(rule)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  cursor: 'pointer',
+                  fontSize: 13,
+                  color: '#b32d2e',
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
 
-      {totalPages > 1 && (
-        <div className="flex items-center gap-2 mt-4">
-          <button disabled={page <= 1} onClick={() => setPage(page - 1)} className="text-sm px-2 py-1 border rounded disabled:opacity-40">←</button>
-          <span className="text-sm text-gray-600">Page {page} of {totalPages}</span>
-          <button disabled={page >= totalPages} onClick={() => setPage(page + 1)} className="text-sm px-2 py-1 border rounded disabled:opacity-40">→</button>
+      {/* Recent 404s */}
+      <div
+        style={{
+          background: '#fff',
+          border: '1px solid #c3c4c7',
+          borderRadius: 3,
+          marginTop: 26,
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            padding: '11px 16px',
+            borderBottom: '1px solid #f0f0f1',
+          }}
+        >
+          <div style={{ fontSize: 14, fontWeight: 600, color: '#1d2327' }}>Recent 404s</div>
+          <button
+            type="button"
+            onClick={onViewAllEvents}
+            style={{
+              marginLeft: 'auto',
+              background: 'none',
+              border: 'none',
+              fontSize: 13,
+              color: '#2271b1',
+              cursor: 'pointer',
+              padding: 0,
+            }}
+          >
+            View all →
+          </button>
         </div>
+
+        {!topNotFound || topNotFound.length === 0 ? (
+          <div
+            style={{ padding: '22px 16px', textAlign: 'center', color: '#646970', fontSize: 13 }}
+          >
+            No 404s logged. 🎉
+          </div>
+        ) : (
+          topNotFound.map((n) => (
+            <div
+              key={n.source_url}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                padding: '11px 16px',
+                borderBottom: '1px solid #f0f0f1',
+                fontSize: 13,
+              }}
+            >
+              <div
+                style={{
+                  flex: 3,
+                  fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace',
+                  fontSize: 12,
+                  color: '#b32d2e',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  paddingRight: 8,
+                }}
+                title={n.source_url}
+              >
+                {n.source_url}
+              </div>
+              <div style={{ flex: 'none', width: 80, color: '#646970' }}>
+                {n.hits} hits
+              </div>
+              <div style={{ flex: 'none', width: 100, color: '#646970' }}>
+                {relativeTime(n.last_seen)}
+              </div>
+              <button
+                type="button"
+                onClick={() => createFromNotFound(n.source_url)}
+                style={{
+                  marginLeft: 'auto',
+                  height: 28,
+                  background: '#f6f7f7',
+                  border: '1px solid #2271b1',
+                  color: '#2271b1',
+                  borderRadius: 3,
+                  padding: '0 12px',
+                  fontSize: 12,
+                  cursor: 'pointer',
+                }}
+              >
+                ＋ Create redirect
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Footer */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          marginTop: 24,
+          paddingTop: 14,
+          borderTop: '1px solid #dcdcde',
+          fontSize: 12,
+          color: '#646970',
+        }}
+      >
+        <span style={{ fontStyle: 'italic' }}>Powered by</span>
+        <a
+          href="https://redirect.ing"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}
+        >
+          <svg
+            width="110"
+            height="24"
+            viewBox="0 0 220 48"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-label="redirect.ing"
+          >
+            <rect x="2" y="6" width="36" height="36" rx="8" fill="#F8F4EE" stroke="#111111" strokeWidth="2.2" />
+            <line x1="10" y1="33" x2="29" y2="14" stroke="#111111" strokeWidth="2.6" strokeLinecap="round" />
+            <path d="M22 14 L29 14 L29 21" stroke="#111111" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+            <circle cx="10" cy="33" r="2.6" fill="#E24819" />
+            <text
+              x="50"
+              y="32"
+              fontFamily="'Space Grotesk', system-ui, sans-serif"
+              fontWeight="600"
+              fontSize="26"
+              letterSpacing="-0.7"
+              fill="#111111"
+            >
+              redirect<tspan fill="#E24819">.ing</tspan>
+            </text>
+          </svg>
+        </a>
+      </div>
+
+      {/* Slide-over drawer */}
+      {drawerRule && (
+        <EditDrawer
+          rule={drawerRule}
+          onClose={() => setDrawerRule(null)}
+        />
       )}
     </div>
   );
+}
+
+function StatCard({
+  value,
+  label,
+  valueColor = '#1d2327',
+}: {
+  value: string | number;
+  label: string;
+  valueColor?: string;
+}) {
+  return (
+    <div
+      style={{
+        flex: 1,
+        background: '#fff',
+        border: '1px solid #c3c4c7',
+        borderRadius: 3,
+        padding: '14px 16px',
+      }}
+    >
+      <div style={{ fontSize: 28, fontWeight: 600, color: valueColor, lineHeight: 1.1 }}>
+        {value}
+      </div>
+      <div style={{ fontSize: 13, color: '#646970', marginTop: 2 }}>{label}</div>
+    </div>
+  );
+}
+
+function relativeTime(dateStr: string): string {
+  const diff = Date.now() - new Date(dateStr).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return `${Math.floor(days / 7)}w ago`;
 }

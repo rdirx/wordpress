@@ -9,6 +9,7 @@ final class Router {
 		$rules    = new RulesController();
 		$events   = new EventsController();
 		$settings = new SettingsController();
+		$stats    = new StatsController();
 
 		$auth = static fn() => current_user_can( 'manage_options' );
 
@@ -61,6 +62,22 @@ final class Router {
 			[
 				[ 'methods' => 'GET', 'callback' => [ $settings, 'get' ], 'permission_callback' => $auth ],
 				[ 'methods' => 'PUT', 'callback' => [ $settings, 'update' ], 'permission_callback' => $auth ],
+			]
+		);
+
+		register_rest_route(
+			'redirecting/v1',
+			'/stats',
+			[
+				[ 'methods' => 'GET', 'callback' => [ $stats, 'get' ], 'permission_callback' => $auth ],
+			]
+		);
+
+		register_rest_route(
+			'redirecting/v1',
+			'/events/top-404s',
+			[
+				[ 'methods' => 'GET', 'callback' => [ $events, 'topNotFound' ], 'permission_callback' => $auth ],
 			]
 		);
 	}

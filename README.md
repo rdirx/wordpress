@@ -22,6 +22,16 @@ Go to **Tools → Redirecting** after activation.
 
 Each rule has a source URL, an action (redirect or error), and an HTTP code. Source URLs can be plain paths (`/old-page`) or PCRE regular expressions (`/blog/(.*)`). Regex targets support capture group substitution (`/news/$1`).
 
+**Match conditions** (configurable per rule via Edit):
+
+| Condition | Values | Effect |
+|-----------|--------|--------|
+| `ignore_qs` | true / false | Match the path even when the request has a query string |
+| `apply_when` | `any`, `logged_in`, `logged_out` | Only fire the redirect for the specified visitor state |
+| `referrer` | string | Only fire when `HTTP_REFERER` contains this substring |
+
+Supported redirect codes: **301** (permanent), **302** (found), **307** (temporary), **308** (permanent, preserves method), **410** (gone).
+
 ### Events
 
 Every matched redirect and every 404 is stored as an event with the source URL, target URL, HTTP code, referrer, user agent, IP, and timestamp. Events are visible in the **Events** tab and can be synced to an external webhook.
@@ -60,6 +70,14 @@ The secret is the webhook secret you set in settings. Payload shape:
 
 Sync runs automatically once per minute via WP-Cron, or can be triggered manually from the Events tab.
 
+### Privacy & retention
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| Track 404 errors | on | Log 404 events (disable to stop recording them) |
+| Anonymize IPs | off | Zero the last IPv4 octet / last IPv6 group before storing |
+| Event retention | 90 days | Events older than this are purged daily |
+
 ## REST API
 
 All endpoints are under `/wp-json/redirecting/v1/` and require `manage_options` capability with a `wp_rest` nonce.
@@ -76,6 +94,8 @@ All endpoints are under `/wp-json/redirecting/v1/` and require `manage_options` 
 | POST | `/events/sync` | Trigger webhook sync |
 | GET | `/settings` | Get settings |
 | PUT | `/settings` | Update settings |
+| GET | `/stats` | Summary counts (active rules, 30-day hits, 404 total, avg/day) |
+| GET | `/events/top-404s` | Top 5 most-recently-seen 404 URLs with hit counts |
 
 ## Development
 

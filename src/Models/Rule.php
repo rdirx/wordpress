@@ -17,6 +17,8 @@ final class Rule {
 		public readonly ?string    $targetUrl,
 		public readonly bool       $enabled,
 		public readonly array      $matchFlags,
+		public readonly int        $hits,
+		public readonly ?string    $lastHitAt,
 	) {}
 
 	/** @param array<string, mixed> $row */
@@ -33,6 +35,8 @@ final class Rule {
 			targetUrl: $actionData['target'] ?? null,
 			enabled: (bool) $row['enabled'],
 			matchFlags: is_array( $matchFlags ) ? $matchFlags : [],
+			hits: (int) ( $row['hits'] ?? 0 ),
+			lastHitAt: $row['last_hit_at'] ?? null,
 		);
 	}
 
@@ -47,6 +51,8 @@ final class Rule {
 			'target_url'  => $this->targetUrl,
 			'enabled'     => $this->enabled,
 			'match_flags' => $this->matchFlags,
+			'hits'        => $this->hits,
+			'last_hit_at' => $this->lastHitAt,
 		];
 	}
 }
